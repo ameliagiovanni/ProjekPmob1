@@ -38,7 +38,7 @@ class DashboardActivity : AppCompatActivity(), ReportAdapter.OnReportInteraction
         rvReports.adapter = reportAdapter
 
         // Get reference to Firebase
-        dbRef = FirebaseDatabase.getInstance("https://ayo-gabung-499db.firebaseio.com").getReference("reports")
+        dbRef = FirebaseDatabase.getInstance().getReference("reports")
 
         // Fetch data
         getReportsData()
@@ -67,6 +67,9 @@ class DashboardActivity : AppCompatActivity(), ReportAdapter.OnReportInteraction
                         }
                     }
                 }
+
+                // Sort the list to show the newest reports first
+                reportList.sortByDescending { it.timestamp }
 
                 // Update UI
                 tvSelesaiCount.text = selesaiCount.toString()

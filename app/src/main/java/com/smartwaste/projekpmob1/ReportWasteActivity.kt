@@ -2,6 +2,7 @@ package com.smartwaste.projekpmob1
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -22,7 +23,6 @@ import com.cloudinary.android.MediaManager
 import com.cloudinary.android.callback.ErrorInfo
 import com.cloudinary.android.callback.UploadCallback
 import com.google.firebase.database.FirebaseDatabase
-import com.smartwaste.projekpmob1.R
 import java.io.ByteArrayOutputStream
 
 class ReportWasteActivity : AppCompatActivity() {
@@ -31,25 +31,32 @@ class ReportWasteActivity : AppCompatActivity() {
     private lateinit var etLokasi: EditText
     private lateinit var spinnerJenisSampah: Spinner
     private lateinit var etDeskripsi: EditText
+    private var currentUserId: String? = null
 
-    private val cameraLauncher: ActivityResultLauncher<Intent> = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val imageBitmap = result.data?.extras?.get("data") as Bitmap
-            ivPreview.setImageBitmap(imageBitmap)
+    private val cameraLauncher: ActivityResultLauncher<Intent> =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode == Activity.RESULT_OK) {
+                val imageBitmap = result.data?.extras?.get("data") as Bitmap
+                ivPreview.setImageBitmap(imageBitmap)
+            }
         }
-    }
 
-    private val requestPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted: Boolean ->
-        if (isGranted) {
-            launchCamera()
-        } else {
-            Toast.makeText(this, "Izin kamera ditolak", Toast.LENGTH_SHORT).show()
+    private val requestPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted: Boolean ->
+            if (isGranted) {
+                launchCamera()
+            } else {
+                Toast.makeText(this, "Izin kamera ditolak", Toast.LENGTH_SHORT).show()
+            }
         }
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_report_waste)
+
+        // Get current user ID
+        val sharedPref = getSharedPreferences("SmartWastePrefs", Context.MODE_PRIVATE)
+        currentUserId = sharedPref.getString("userId", null)
 
         // Initialize Cloudinary
         val config = mapOf(
@@ -74,7 +81,6 @@ class ReportWasteActivity : AppCompatActivity() {
         )
         jenisSampahAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         spinnerJenisSampah.adapter = jenisSampahAdapter
-
 
         btnTakePhoto.setOnClickListener {
             checkCameraPermissionAndLaunch()
@@ -141,26 +147,56 @@ class ReportWasteActivity : AppCompatActivity() {
     }
 
     private fun saveReport(imageUrl: String) {
+        val database = FirebaseDatabase.getInstance().getReference("reports")
+        val reportId = database.push().key
+
+        if (reportId == null) {
+            Toast.makeText(this, "Gagal membuat ID laporan.", Toast.LENGTH_SHORT).show()
+            return
+        }
+
         val lokasi = etLokasi.text.toString()
         val jenisSampah = spinnerJenisSampah.selectedItem.toString()
         val deskripsi = etDeskripsi.text.toString()
         val timestamp = System.currentTimeMillis()
 
         val report = Report(
+            id = reportId,
             lokasi = lokasi,
             jenisSampah = jenisSampah,
             deskripsi = deskripsi,
             imageUrl = imageUrl,
-            timestamp = timestamp
+            timestamp = timestamp,
+            status = "Menunggu"
         )
 
-        FirebaseDatabase.getInstance("https://ayo-gabung-499db.firebaseio.com").getReference("reports").push().setValue(report)
+        database.child(reportId).setValue(report)
             .addOnSuccessListener {
-                Toast.makeText(this, "Laporan berhasil dikirim", Toast.LENGTH_SHORT).show()
+                // Add points to user
+                addPointsToUser()
+                Toast.makeText(this, "Laporan berhasil dikirim! +10 poin", Toast.LENGTH_SHORT).show()
                 finish()
             }
             .addOnFailureListener { e ->
                 Toast.makeText(this, "Gagal mengirim laporan: ${e.message}", Toast.LENGTH_SHORT).show()
             }
+    }
+
+    private fun addPointsToUser() {
+        currentUserId?.let { userId ->
+            val userRef = FirebaseDatabase.getInstance().getReference("users").child(userId)
+
+            userRef.get().addOnSuccessListener { snapshot ->
+                val currentPoin = snapshot.child("poin").getValue(Int::class.java) ?: 0
+                val currentTotalLaporan = snapshot.child("totalLaporan").getValue(Int::class.java) ?: 0
+
+                val updates = hashMapOf<String, Any>(
+                    "poin" to (currentPoin + 10),
+                    "totalLaporan" to (currentTotalLaporan + 1)
+                )
+
+                userRef.updateChildren(updates)
+            }
+        }
     }
 }
